@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>스마트 안전 UPH & 동적 스케줄링 시스템</title>
+    <style>
+        body { font-family: 'Malgun Gothic', sans-serif; background-color: #f4f7f6; color: #333; margin: 0; padding: 20px; }
+        .container { max-width: 1000px; margin: auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        h1 { text-align: center; color: #2c3e50; font-size: 24px; margin-bottom: 5px; }
+        p.desc { text-align: center; color: #7f8c8d; margin-bottom: 30px; }
+        
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; margin-bottom: 30px; }
+        .card { background: #fdfdfd; padding: 20px; border-radius: 8px; border: 1px solid #eee; }
+        .card h2 { font-size: 18px; color: #2980b9; margin-top: 0; border-bottom: 2px solid #3498db; padding-bottom: 8px; }
+        
+        .input-group { margin-bottom: 15px; }
+        .input-group label { display: block; margin-bottom: 6px; font-weight: bold; color: #555; font-size: 14px; }
+        .input-group select, .input-group input { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; font-size: 14px; }
+        
+        .btn { display: block; width: 100%; padding: 15px; background-color: #27ae60; color: white; border: none; border-radius: 6px; font-size: 18px; font-weight: bold; cursor: pointer; transition: 0.3s; }
+        .btn:hover { background-color: #219150; }
+        
+        .result-box { margin-top: 30px; padding: 25px; border-radius: 8px; background-color: #ecf0f1; border-left: 6px solid #2c3e50; display: none; }
+        .result-box h3 { margin-top: 0; color: #2c3e50; }
+        .highlight { font-size: 28px; font-weight: bold; color: #e74c3c; }
+        .alert-list { margin-top: 15px; padding-left: 20px; }
+        .alert-list li { margin-bottom: 8px; font-size: 15px; line-height: 1.5; color: #c0392b; font-weight: bold; }
+        .info-list li { color: #2980b9; font-weight: normal; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🏭 스마트 안전 UPH & 동적 스케줄링 시스템</h1>
+    <p class="desc">현장 환경 및 작업자 컨디션 데이터를 기반으로 안전 작업량과 휴식 시간을 산출합니다.</p>
+
+    <div class="grid">
+        <div class="card">
+            <h2>🌍 현장 환경 데이터</h2>
+            <div class="input-group">
+                <label>체감온도 (℃)</label>
+                <input type="number" id="temp" value="28" step="0.1">
+            </div>
+            <div class="input-group">
+                <label>이산화탄소 (ppm)</label>
+                <input type="number" id="co2" value="800" step="10">
+            </div>
+            <div class="input-group">
+                <label>조도 (Lux)</label>
+                <input type="number" id="lux" value="200">
+            </div>
+            <div class="input-group">
+                <label>소음 (dB)</label>
+                <input type="number" id="noise" value="70">
+            </div>
+            <div class="input-group">
+                <label>바닥 미끄럼 지수 (BPN)</label>
+                <input type="number" id="bpn" value="45">
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>📦 공정 및 근로 데이터</h2>
+            <div class="input-group">
+                <label>취급 물품 무게 (kg)</label>
+                <input type="number" id="weight" value="3" step="0.5">
+            </div>
+            <div class="input-group">
+                <label>근무 시간대</label>
+                <select id="shift">
+                    <option value="day">주간조 (09:00~18:00)</option>
+                    <option value="overtime">연장근무 (8시간 초과)</option>
+                    <option value="night">심야조 (22:00~06:00)</option>
+                </select>
+            </div>
+            <div class="input-group">
+                <label>심야조 연속 근무 시간 (해당 시, 시간)</label>
+                <input type="number" id="night_hours" value="0">
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>🩺 작업자 사전 컨디션</h2>
+            <div class="input-group">
+                <label>전날 수면 시간 (시간)</label>
+                <input type="number" id="sleep" value="7" step="0.5">
+            </div>
+            <div class="input-group">
+                <label>통근 소요 시간 (편도, 분)</label>
+                <input type="number" id="commute" value="30">
+            </div>
+            <div class="input-group">
+                <label>연속 근무 일수 (일)</label>
+                <input type="number" id="consecutive_days" value="2">
+            </div>
+        </div>
+    </div>
+
+    <button class="btn" onclick="calculateSafety()">안전 UPH 및 지침 산출하기</button>
+
+    <div id="resultBox" class="result-box">
+        <h3>📊 최종 산출 결과</h3>
+        <p>오늘의 권장 안전 UPH: <span id="finalUph" class="highlight">100%</span> (피로 가중치: <span id="fatigueMultiplier">1.0</span>배)</p>
+        
+        <h4>⚠️ 시스템 제어 및 조치 지시사항</h4>
+        <ul id="alertList" class="alert-list"></ul>
+        
+        <h4 style="margin-top:20px;">💡 환경/컨디션 모니터링 요약</h4>
+        <ul id="infoList" class="alert-list info-list"></ul>
+    </div>
+</div>
+
+<script>
+function calculateSafety() {
+    // 1. 입력값 가져오기
+    const temp = parseFloat(document.getElementById('temp').value);
+    const co2 = parseFloat(document.getElementById('co2').value);
+    const lux = parseFloat(document.getElementById('lux').value);
+    const noise = parseFloat(document.getElementById('noise').value);
+    const bpn = parseFloat(document.getElementById('bpn').value);
+    
+    const weight = parseFloat(document.getElementById('weight').value);
+    const shift = document.getElementById('shift').value;
+    const night_hours = parseFloat(document.getElementById('night_hours').value);
+    
+    const sleep = parseFloat(document.getElementById('sleep').value);
+    const commute = parseFloat(document.getElementById('commute').value);
+    const consecutiveDays = parseFloat(document.getElementById('consecutive_days').value);
+
+    // 2. 초기 변수 세팅
+    let uphReduction = 0; // UPH 감산율 합계
+    let fatigue = 1.0;    // 피로 가중치
+    let isCapped25 = false; // 최고 상한선 25% 하향 고정 여부
+    
+    let alerts = []; // 긴급 조치사항
+    let infos = [];  // 일반 모니터링 정보
+
+    // --- [1] 온도/습도 ---
+    if (temp >= 38) {
+        uphReduction += 45; // 40~50% 평균
+        alerts.push("[위험] 매 시간 15분 강제 휴식, 무더위 시간대(14~17시) 옥외 작업 전면 중지");
+    } else if (temp >= 35) {
+        uphReduction += 30;
+        alerts.push("[경고] 매 시간 15분 강제 휴식, 무더위 시간대 옥외 작업 전면 중지 (불가피 상황 제외)");
+    } else if (temp >= 33) {
+        uphReduction += 15;
+        alerts.push("[주의] 매 시간 10분 강제 휴식 배정");
+    } else if (temp >= 31) {
+        infos.push("[관심] 온열질환 민감군 WMS 알림 전송 및 실내 공조기 가중치 유도");
+    }
+
+    // --- [2] 실내 공기질 ---
+    if (co2 >= 1500) {
+        uphReduction += 10;
+        alerts.push("[위험-공기질] 안전 UPH 10% 감산 또는 연속 근무 2시간 돌입 시 5분 휴식 추가");
+    } else if (co2 >= 1000) {
+        infos.push("[환기주의] 현장 공조기 자동 가동 가중치 유도");
+    }
+
+    // --- [3] 조도 ---
+    if (lux < 75) {
+        alerts.push("[위험-조도] 지게차 이동 속도 7km/h 강제 하향 제어 (통로/계단 구역)");
+    } else if (lux < 150) {
+        alerts.push("[주의-조도] 시각 피로 누적 1.5배 증가. 해당 구역 연속 근무 최대 1.5시간 제한");
+    }
+
+    // --- [4] 소음 ---
+    if (noise >= 85) {
+        fatigue *= 1.2;
+        infos.push("[소음작업] 청각 피로 유발로 피로도 가중치 1.2배 상향 적용");
+    }
+
+    // --- [5] 무게 ---
+    if (weight >= 15) {
+        uphReduction += 25;
+        alerts.push("[고위험 공정] 15kg 이상 중량물: 안전 UPH 25% 하향 고정, 연속 작업 1시간 제한");
+    } else if (weight >= 5) {
+        uphReduction += 10;
+        infos.push("[주의 공정] 5~15kg 물품: 기본 안전 UPH 10% 감산");
+    }
+
+    // --- [6] 근무 시간대 ---
+    if (shift === 'overtime') {
+        uphReduction += 5; // 매 시간 5% 누적이지만 1회로 단순화 예시
+        fatigue *= 1.1;
+        infos.push("[연장근무] 일일 8시간 초과: 매 시간 피로도 계수 1.1배, UPH 5% 누적 감산 적용");
+    } else if (shift === 'night') {
+        fatigue *= 1.25;
+        infos.push("[심야조] 생체 리듬 파괴 고려 피로 누적 속도 1.25배 적용");
+        if (night_hours >= 4) {
+            alerts.push("[심야조 통제] 야간 연속 근무 4시간 돌입: 알고리즘 강제 10분 유급 휴식 할당 (의무 셧다운)");
+        }
+    }
+
+    // --- [7] 바닥 결로 (BPN) ---
+    if (bpn < 30) {
+        alerts.push("[결로 위험] 미끄러짐 확률 3배 증가: 즉시 동선 차단 및 WMS 우회 스케줄링 실행");
+    } else if (bpn < 40) {
+        uphReduction += 15;
+        alerts.push("[결로 주의] 보행 속도 감속 유도를 위해 해당 구역 UPH 15% 하향 조정");
+    }
+
+    // --- [8] 수면 시간 ---
+    if (sleep < 5) {
+        uphReduction += 15;
+        fatigue *= 1.2;
+        alerts.push("[위험-수면박탈] 인지 지연 심각: UPH 15% 선제 감산, 연속 근무 2시간 시 5분 강제 리프레시 지급");
+    } else if (sleep < 7) {
+        uphReduction += 5;
+        fatigue *= 1.05;
+        infos.push("[주의-수면부족] 경미한 집중력 저하: UPH 5% 감산 적용");
+    }
+
+    // --- [9] 통근 거리 ---
+    if (commute >= 90) {
+        fatigue *= 1.15;
+        alerts.push("[장거리 통근] 출근 시점 에너지 소모: 정기 강제 휴식 타이머 15분 일찍 가동");
+    } else if (commute >= 45) {
+        fatigue *= 1.05;
+        infos.push("[통근 주의] 대중교통/운전 피로 축적: 피로 가중치 1.05배 적용");
+    }
+
+    // --- [10] 연속 근무 일수 ---
+    if (consecutiveDays >= 6) {
+        isCapped25 = true;
+        alerts.push("[과로 위험] 인지 반응 급감 고위험: 환경 무관 2시간 근무 시 15분 의무 휴식 강제 배정");
+    } else if (consecutiveDays >= 4) {
+        uphReduction += 10;
+        fatigue *= 1.1;
+        infos.push("[피로 누적] 반응 속도 지연: UPH 상한선 10% 하향, 실시간 피로 누적 계수 1.1배");
+    }
+
+
+    // 3. 최종 연산
+    let finalUph = 100 - uphReduction;
+    
+    // 연속 근무 6일 이상이면 강제 25% 하향 락 (최대 75%)
+    if (isCapped25 && finalUph > 75) {
+        finalUph = 75;
+        infos.push("※ 6일 이상 연속 근무로 인해 안전 UPH 최고 상한선이 75%로 강제 락 처리되었습니다.");
+    }
+    
+    if (finalUph < 0) finalUph = 0; // 음수 방지
+
+    // 4. 화면 출력
+    document.getElementById('finalUph').innerText = finalUph + "%";
+    document.getElementById('fatigueMultiplier').innerText = fatigue.toFixed(2);
+    
+    const alertList = document.getElementById('alertList');
+    const infoList = document.getElementById('infoList');
+    
+    alertList.innerHTML = "";
+    infoList.innerHTML = "";
+    
+    if (alerts.length === 0) {
+        alertList.innerHTML = "<li>특이 긴급 제어 사항 없음 (정상 작업 가능)</li>";
+    } else {
+        alerts.forEach(msg => {
+            const li = document.createElement('li');
+            li.innerText = msg;
+            alertList.appendChild(li);
+        });
+    }
+
+    if (infos.length === 0) {
+        infoList.innerHTML = "<li>특이 사항 없음</li>";
+    } else {
+        infos.forEach(msg => {
+            const li = document.createElement('li');
+            li.innerText = msg;
+            infoList.appendChild(li);
+        });
+    }
+
+    document.getElementById('resultBox').style.display = 'block';
+}
+</script>
+</body>
+</html>
